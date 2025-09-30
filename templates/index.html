@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Face Avatar Creator</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Arial', sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            color: white;
+        }
+
+        .container {
+            text-align: center;
+            max-width: 800px;
+            width: 90%;
+        }
+
+        h1 {
+            font-size: 3rem;
+            margin-bottom: 2rem;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.3);
+        }
+
+        .controls {
+            margin-bottom: 2rem;
+        }
+
+        button {
+            background: linear-gradient(45deg, #ff6b6b, #ee5a24);
+            border: none;
+            color: white;
+            padding: 15px 30px;
+            font-size: 1.2rem;
+            border-radius: 50px;
+            cursor: pointer;
+            margin: 10px;
+            transition: all 0.3s ease;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.2);
+        }
+
+        button:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 20px rgba(0,0,0,0.3);
+        }
+
+        button:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+            transform: none;
+        }
+
+        .camera-container {
+            position: relative;
+            margin: 2rem auto;
+            max-width: 640px;
+            border-radius: 20px;
+            overflow: hidden;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.3);
+        }
+
+        #video {
+            width: 100%;
+            height: auto;
+            display: block;
+        }
+
+        #canvas {
+            display: none;
+        }
+
+        .avatar-container {
+            position: relative;
+            margin: 2rem auto;
+            width: 100px;
+            height: 200px;
+            background: transparent;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .avatar-image {
+            width: 100%;
+            height: 100%;
+            display: block;
+            object-fit: contain;
+            position: relative;
+            z-index: 2;
+        }
+
+        .voice-feedback {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            width: 100%;
+            height: 100%;
+            transform: translate(-50%, -50%);
+            background: radial-gradient(circle, rgba(255,107,107,0.3) 0%, transparent 70%);
+            opacity: 0;
+            transition: all 0.1s ease;
+            pointer-events: none;
+            z-index: 1;
+        }
+
+        .black-silhouette {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            width: 100%;
+            height: 100%;
+            transform: translate(-50%, -50%);
+            background-image: url('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==');
+            background-size: contain;
+            background-repeat: no-repeat;
+            background-position: center;
+            opacity: 0.8;
+            z-index: 1;
+            transition: all 0.1s ease;
+        }
+
+        .status {
+            margin: 1rem 0;
+            padding: 10px;
+            border-radius: 10px;
+            background: rgba(255,255,255,0.1);
+            backdrop-filter: blur(10px);
+        }
+
+        .hidden {
+            display: none;
+        }
+
+        .voice-indicator {
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            width: 60px;
+            height: 60px;
+            border-radius: 50%;
+            background: linear-gradient(45deg, #ff6b6b, #ee5a24);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.5rem;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.2);
+            opacity: 0;
+            transition: all 0.1s ease;
+        }
+
+        .voice-indicator.active {
+            opacity: 1;
+            transform: scale(1.1);
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🎭 Face Avatar Creator</h1>
+        
+        <div class="controls">
+            <button id="startCamera">📷 Start Camera</button>
+            <button id="capturePhoto" disabled>📸 Capture Photo</button>
+            <button id="createAvatar" disabled>✨ Create Avatar</button>
+            <button id="newPhoto">🔄 New Photo</button>
+        </div>
+
+        <div class="status" id="status">
+            Click "Start Camera" to begin
+        </div>
+
+        <div class="camera-container hidden" id="cameraContainer">
+            <video id="video" autoplay muted></video>
+            <canvas id="canvas"></canvas>
+        </div>
+
+        <div class="avatar-container hidden" id="avatarContainer">
+            <div class="black-silhouette" id="blackSilhouette"></div>
+            <img id="avatarImage" class="avatar-image" alt="Avatar">
+            <div class="voice-feedback" id="voiceFeedback"></div>
+        </div>
+    </div>
+
+    <div class="voice-indicator" id="voiceIndicator">
+        🎤
+    </div>
+
+    <script>
+        class FaceAvatarApp {
+            constructor() {
+                this.video = document.getElementById('video');
+                this.canvas = document.getElementById('canvas');
+                this.ctx = this.canvas.getContext('2d');
+                this.avatarImage = document.getElementById('avatarImage');
+                this.voiceFeedback = document.getElementById('voiceFeedback');
+                this.blackSilhouette = document.getElementById('blackSilhouette');
+                this.voiceIndicator = document.getElementById('voiceIndicator');
+                
+                this.stream = null;
+                this.audioContext = null;
+                this.analyser = null;
+                this.microphone = null;
+                this.isListening = false;
+                this.animationId = null;
+                this.blackSilhouetteImage = null;
+                
+                this.initializeEventListeners();
+            }
+
+            initializeEventListeners() {
+                document.getElementById('startCamera').addEventListener('click', () => this.startCamera());
+                document.getElementById('capturePhoto').addEventListener('click', () => this.capturePhoto());
+                document.getElementById('createAvatar').addEventListener('click', () => this.createAvatar());
+                document.getElementById('newPhoto').addEventListener('click', () => this.newPhoto());
+            }
+
+            async startCamera() {
+                try {
+                    this.updateStatus('Starting camera...');
+                    
+                    this.stream = await navigator.mediaDevices.getUserMedia({ 
+                        video: { 
+                            width: 640, 
+                            height: 480,
+                            facingMode: 'user'
+                        } 
+                    });
+                    
+                    this.video.srcObject = this.stream;
+                    this.video.play();
+                    
+                    document.getElementById('cameraContainer').classList.remove('hidden');
+                    document.getElementById('capturePhoto').disabled = false;
+                    document.getElementById('startCamera').disabled = true;
+                    
+                    this.updateStatus('Camera ready! Click "Capture Photo" to take a picture');
+                    
+                } catch (error) {
+                    this.updateStatus('Error accessing camera: ' + error.message);
+                    console.error('Camera error:', error);
+                }
+            }
+
+            capturePhoto() {
+                this.canvas.width = this.video.videoWidth;
+                this.canvas.height = this.video.videoHeight;
+                
+                this.ctx.drawImage(this.video, 0, 0);
+                
+                const imageData = this.canvas.toDataURL('image/png');
+                
+                // Store the captured image
+                this.capturedImage = imageData;
+                
+                document.getElementById('createAvatar').disabled = false;
+                this.updateStatus('Photo captured! Click "Create Avatar" to process');
+            }
+
+            async createAvatar() {
+                if (!this.capturedImage) {
+                    this.updateStatus('Please capture a photo first');
+                    return;
+                }
+
+                try {
+                    this.updateStatus('Creating avatar... Please wait');
+                    
+                    const response = await fetch('/capture', {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                        },
+                        body: JSON.stringify({
+                            image: this.capturedImage
+                        })
+                    });
+
+                    const result = await response.json();
+                    
+                    if (result.success) {
+                        this.avatarImage.src = result.face_image;
+                        
+                        // Set up black silhouette if available
+                        if (result.black_silhouette) {
+                            this.blackSilhouetteImage = result.black_silhouette;
+                            this.blackSilhouette.style.backgroundImage = `url(${result.black_silhouette})`;
+                        }
+                        
+                        document.getElementById('avatarContainer').classList.remove('hidden');
+                        document.getElementById('cameraContainer').classList.add('hidden');
+                        
+                        this.updateStatus('Avatar created! Start talking to see voice feedback');
+                        this.startVoiceListening();
+                    } else {
+                        this.updateStatus('Error creating avatar: ' + result.error);
+                    }
+                    
+                } catch (error) {
+                    this.updateStatus('Error: ' + error.message);
+                    console.error('Avatar creation error:', error);
+                }
+            }
+
+            async startVoiceListening() {
+                try {
+                    this.audioContext = new (window.AudioContext || window.webkitAudioContext)();
+                    this.analyser = this.audioContext.createAnalyser();
+                    this.analyser.fftSize = 256;
+                    
+                    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                    this.microphone = this.audioContext.createMediaStreamSource(stream);
+                    this.microphone.connect(this.analyser);
+                    
+                    this.isListening = true;
+                    this.updateStatus('Voice listening active! Talk to see the feedback');
+                    this.animateVoiceFeedback();
+                    
+                } catch (error) {
+                    this.updateStatus('Error accessing microphone: ' + error.message);
+                    console.error('Microphone error:', error);
+                }
+            }
+
+            animateVoiceFeedback() {
+                if (!this.isListening) return;
+
+                const dataArray = new Uint8Array(this.analyser.frequencyBinCount);
+                this.analyser.getByteFrequencyData(dataArray);
+
+                // Calculate average amplitude
+                let sum = 0;
+                for (let i = 0; i < dataArray.length; i++) {
+                    sum += dataArray[i];
+                }
+                const average = sum / dataArray.length;
+                const normalizedAmplitude = average / 255;
+
+                // Update voice indicator
+                if (normalizedAmplitude > 0.1) {
+                    this.voiceIndicator.classList.add('active');
+                    this.voiceIndicator.style.transform = `scale(${1 + normalizedAmplitude})`;
+                } else {
+                    this.voiceIndicator.classList.remove('active');
+                }
+
+                // Update voice feedback on avatar
+                this.voiceFeedback.style.opacity = normalizedAmplitude;
+                this.voiceFeedback.style.transform = `translate(-50%, -50%) scale(${1 + normalizedAmplitude * 1.5})`;
+
+                // Update black silhouette scaling - MUCH LARGER EFFECT
+                if (this.blackSilhouette) {
+                    const scale = 1 + normalizedAmplitude * 1.2; // Much larger scaling
+                    this.blackSilhouette.style.transform = `translate(-50%, -50%) scale(${scale})`;
+                    this.blackSilhouette.style.opacity = 0.7 + normalizedAmplitude * 0.3;
+                }
+
+                this.animationId = requestAnimationFrame(() => this.animateVoiceFeedback());
+            }
+
+            newPhoto() {
+                // Stop voice listening
+                this.isListening = false;
+                if (this.animationId) {
+                    cancelAnimationFrame(this.animationId);
+                }
+                if (this.audioContext) {
+                    this.audioContext.close();
+                }
+                if (this.stream) {
+                    this.stream.getTracks().forEach(track => track.stop());
+                }
+
+                // Reset UI
+                document.getElementById('cameraContainer').classList.remove('hidden');
+                document.getElementById('avatarContainer').classList.add('hidden');
+                document.getElementById('startCamera').disabled = false;
+                document.getElementById('capturePhoto').disabled = true;
+                document.getElementById('createAvatar').disabled = true;
+                
+                this.voiceIndicator.classList.remove('active');
+                this.updateStatus('Ready for new photo');
+            }
+
+            updateStatus(message) {
+                document.getElementById('status').textContent = message;
+            }
+        }
+
+        // Initialize the app when the page loads
+        document.addEventListener('DOMContentLoaded', () => {
+            new FaceAvatarApp();
+        });
+    </script>
+</body>
+</html>
